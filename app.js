@@ -52,7 +52,8 @@ const DEMO = [
   { n: "支付宝",     u: "alipay.com",             g: "other" }
 ];
 
-const state = { items: [], mode: "local", cat: "all", q: "", theme: "dark", tipClosed: false, selSys: null, selEnv: null };
+const DEFAULT_SITE = { title: "我的网址导航", sub: "点一下就到 · 常用网站全在这一页", logo: "导" };
+const state = { items: [], mode: "local", cat: "all", q: "", theme: "dark", tipClosed: false, selSys: null, selEnv: null, site: Object.assign({}, DEFAULT_SITE), pwd: "admin888" };
 
 /* ---------- 小工具 ---------- */
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -100,13 +101,27 @@ function load() {
     }));
     state.tipClosed = !!raw.tipClosed;
     state.mode = MODES.some((m) => m.key === raw.mode) ? raw.mode : "local";
+    if (raw.site && typeof raw.site === "object") state.site = Object.assign({}, DEFAULT_SITE, raw.site);
+    if (typeof raw.pwd === "string" && raw.pwd) state.pwd = raw.pwd;
   }
   try { state.theme = localStorage.getItem(TKEY) === "light" ? "light" : "dark"; } catch (e) {}
 }
 function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ items: state.items, tipClosed: state.tipClosed, mode: state.mode }));
+    localStorage.setItem(KEY, JSON.stringify({
+      items: state.items, tipClosed: state.tipClosed, mode: state.mode, site: state.site, pwd: state.pwd
+    }));
   } catch (e) { toast("保存失败：浏览器存储不可用"); }
+}
+
+/* ---------- 站点信息 ---------- */
+function applySite() {
+  const s = state.site || DEFAULT_SITE;
+  document.title = (s.title || DEFAULT_SITE.title) + " · 一屏直达常用网站";
+  const h1 = $(".brand h1"), p = $(".brand p"), logo = $(".logo");
+  if (h1) h1.textContent = s.title || DEFAULT_SITE.title;
+  if (p) p.textContent = s.sub || DEFAULT_SITE.sub;
+  if (logo) logo.textContent = s.logo || DEFAULT_SITE.logo;
 }
 
 /* ---------- 主题 / 时钟 ---------- */
@@ -368,6 +383,7 @@ $("#fEdit").addEventListener("submit", (e) => {
   }
   save(); $("#mEdit").hidden = true; editingId = null;
   renderAll();
+  if (!$("#mAdmin").hidden) renderAdminList();
 });
 
 $("#btnDelete").addEventListener("click", () => {
@@ -381,8 +397,9 @@ $("#btnDelete").addEventListener("click", () => {
 
 /* ---------- 备份 ---------- */
 $("#btnData").addEventListener("click", () => { $("#mData").hidden = false; });
-$("#expBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ type: "mynav", version: 2, items: state.items }, null, 2)], { type: "application/json" });
+
+function doExport() {
+  const blob = new Blob([JSON.stringify({ type: "mynav", version: 2, site: state.site, items: state.items }, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   const d = new Date(), p = (n) => String(n).padStart(2, "0");
   a.href = URL.createObjectURL(blob);
@@ -390,15 +407,26 @@ $("#expBtn").addEventListener("click", () => {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   toast("已导出 " + state.items.length + " 个网址");
-});
-$("#impBtn").addEventListener("click", () => $("#impFile").click());
-$("#impFile").addEventListener("change", (e) => {
+}
+function pickImport() { $("#impFile").click(); }
+function doDemo() {
+  if (!confirm("恢复成默认的那批网站？现在的内容会被替换。")) return;
+  state.items = DEMO.map((d) => ({ id: uid(), name: d.n, group: d.g, envs: { prod: "https://" + d.u } }));
+  save(); renderAll(); if (!$("#mAdmin").hidden) renderAdminList(); toast("已恢复默认");
+}
+function doClear() {
+  if (!state.items.length) { toast("已经是空的了"); return; }
+  if (!confirm("清空全部 " + state.items.length + " 个网址？建议先导出备份。")) return;
+  state.items = []; save(); renderAll(); if (!$("#mAdmin").hidden) renderAdminList(); toast("已清空");
+}
+function handleImportFile(e) {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
   const r = new FileReader();
   r.onload = () => {
     try {
       const d = JSON.parse(String(r.result));
+      if (d && d.site) { state.site = Object.assign({}, DEFAULT_SITE, d.site); applySite(); }
       const list = Array.isArray(d) ? d : (d.items || d.systems || []);
       let n = 0;
       list.forEach((x) => {
@@ -407,22 +435,21 @@ $("#impFile").addEventListener("change", (e) => {
         state.items.push({ id: uid(), name: x.name || x.n || nameFromUrl(envs.prod), group: groupOf(x.group || x.g).key, envs: envs });
         n++;
       });
-      save(); renderAll(); toast("恢复完成，新增 " + n + " 个");
+      save(); renderAll(); if (!$("#mAdmin").hidden) renderAdminList(); toast("恢复完成，新增 " + n + " 个");
     } catch (err) { toast("文件不对，不是这个站的备份"); }
   };
   r.readAsText(f);
   e.target.value = "";
-});
-$("#demoBtn").addEventListener("click", () => {
-  if (!confirm("恢复成默认的那批网站？现在的内容会被替换。")) return;
-  state.items = DEMO.map((d) => ({ id: uid(), name: d.n, group: d.g, envs: { prod: "https://" + d.u } }));
-  save(); renderAll(); toast("已恢复默认");
-});
-$("#clrBtn").addEventListener("click", () => {
-  if (!state.items.length) { toast("已经是空的了"); return; }
-  if (!confirm("清空全部 " + state.items.length + " 个网址？建议先导出备份。")) return;
-  state.items = []; save(); renderAll(); toast("已清空");
-});
+}
+
+$("#expBtn").addEventListener("click", doExport);
+$("#impBtn").addEventListener("click", pickImport);
+$("#demoBtn").addEventListener("click", doDemo);
+$("#clrBtn").addEventListener("click", doClear);
+$("#expBtn2").addEventListener("click", doExport);
+$("#impBtn2").addEventListener("click", pickImport);
+$("#clrBtn2").addEventListener("click", doClear);
+$("#impFile").addEventListener("change", handleImportFile);
 
 /* ---------- 弹窗关闭 / 快捷键 ---------- */
 document.addEventListener("click", (e) => {
@@ -467,10 +494,122 @@ $("#tipClose").addEventListener("click", () => {
   state.tipClosed = true; save();
 });
 
+/* ---------- 管理后台 ---------- */
+let admIn = false;
+
+function openAdmin() {
+  $("#mAdmin").hidden = false;
+  if (admIn) { showAdminBody(); return; }
+  $("#admLock").hidden = false;
+  $("#admBody").hidden = true;
+  $("#admPwd").value = "";
+  setTimeout(() => $("#admPwd").focus(), 60);
+}
+function tryLogin() {
+  const v = $("#admPwd").value.trim();
+  if (v !== state.pwd) { toast("密码不对"); $("#admPwd").select(); return; }
+  $("#admPwd").value = "";
+  showAdminBody();
+}
+function showAdminBody() {
+  admIn = true;
+  $("#admLock").hidden = true;
+  $("#admBody").hidden = false;
+  $("#sTitle").value = state.site.title || "";
+  $("#sSub").value = state.site.sub || "";
+  $("#sLogo").value = state.site.logo || "";
+  $("#newPwd").value = "";
+  renderAdminList();
+}
+function renderAdminList() {
+  $("#adCount").textContent = "共 " + state.items.length + " 条";
+  $("#adList").innerHTML = state.items.map((it) => {
+    const main = mainEnv(it);
+    const title = it.name || nameFromUrl((it.envs || {})[main] || "");
+    const host = hostOf((it.envs || {})[main] || "");
+    return '<div class="ad-row" data-id="' + esc(it.id) + '">' +
+      '<span class="ad-ico" style="background:' + gradOf(title) + '">' + esc(title.slice(0, 1)) + "</span>" +
+      '<span class="ad-meta"><b>' + esc(title) + "</b><i>" + esc(host) + "</i></span>" +
+      '<span class="ad-tag">' + esc(groupOf(it.group).name) + "</span>" +
+      '<span class="ad-ops">' +
+        '<button type="button" data-op="up" title="上移">↑</button>' +
+        '<button type="button" data-op="down" title="下移">↓</button>' +
+        '<button type="button" data-op="edit" title="编辑">改</button>' +
+        '<button type="button" data-op="del" class="del" title="删除">删</button>' +
+      "</span></div>";
+  }).join("");
+}
+function moveItem(id, dir) {
+  const i = state.items.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const g = state.items[i].group;
+  let j = i + dir;
+  while (j >= 0 && j < state.items.length && state.items[j].group !== g) j += dir;
+  if (j < 0 || j >= state.items.length) return;
+  const tmp = state.items[i];
+  state.items[i] = state.items[j];
+  state.items[j] = tmp;
+  save(); renderAll(); renderAdminList();
+}
+
+$("#btnAdmin").addEventListener("click", openAdmin);
+$("#admLogin").addEventListener("click", tryLogin);
+$("#admPwd").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); tryLogin(); }
+});
+$("#admTabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-t]");
+  if (!b) return;
+  Array.from($("#admTabs").children).forEach((x) => x.classList.toggle("on", x === b));
+  const t = b.dataset.t;
+  $("#paneSite").hidden = t !== "site";
+  $("#paneLinks").hidden = t !== "links";
+  $("#paneSafe").hidden = t !== "safe";
+});
+$("#sSave").addEventListener("click", () => {
+  const t = $("#sTitle").value.trim();
+  const s = $("#sSub").value.trim();
+  const l = $("#sLogo").value.trim();
+  state.site = {
+    title: t || DEFAULT_SITE.title,
+    sub: s || DEFAULT_SITE.sub,
+    logo: (l || DEFAULT_SITE.logo).slice(0, 1)
+  };
+  save(); applySite(); toast("站点信息已保存");
+});
+$("#pwdSave").addEventListener("click", () => {
+  const v = $("#newPwd").value.trim();
+  if (v.length < 4) { toast("密码至少 4 位"); return; }
+  state.pwd = v;
+  save();
+  $("#newPwd").value = "";
+  toast("管理密码已改成 " + v);
+});
+$("#adAdd").addEventListener("click", () => { $("#mAdmin").hidden = true; openEdit(null); });
+$("#adList").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-op]");
+  if (!b) return;
+  const row = b.closest(".ad-row");
+  if (!row) return;
+  const id = row.dataset.id;
+  const it = state.items.find((x) => x.id === id);
+  if (!it) return;
+  const op = b.dataset.op;
+  if (op === "up") { moveItem(id, -1); return; }
+  if (op === "down") { moveItem(id, 1); return; }
+  if (op === "edit") { $("#mAdmin").hidden = true; openEdit(it); return; }
+  if (op === "del") {
+    if (!confirm("删除「" + (it.name || "这个网站") + "」？")) return;
+    state.items = state.items.filter((x) => x.id !== id);
+    save(); renderAll(); renderAdminList(); toast("已删除");
+  }
+});
+
 /* ---------- 启动 ---------- */
 function renderAll() { renderTabs(); renderGroups(); }
 
 load();
+applySite();
 applyTheme();
 renderModes();
 if (state.tipClosed) $("#tip").style.display = "none";
