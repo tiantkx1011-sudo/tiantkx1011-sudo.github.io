@@ -21,6 +21,15 @@
 {"@context":"https://schema.org","@type":"WebSite","name":"我的网址导航","url":"https://tiantkx1011-sudo.github.io/","description":"把常用网站集中一页的网址导航站，支持自定义添加、分组与多环境地址切换。","inLanguage":"zh-CN","potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://www.baidu.com/s?wd={search_term_string}"},"query-input":"required name=search_term_string"}}
 </script>
 <link rel="stylesheet" href="style.css" />
+<style>
+  /* 静态目录：给搜索引擎看的真实内容 */
+  .seo-dir{margin-top:26px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+  .seo-dir h2{margin:0 0 6px;font-size:13.5px;font-weight:600}
+  .seo-dir p{margin:0 0 10px;font-size:11.5px;color:var(--tx3);line-height:1.7}
+  .seo-dir ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px}
+  .seo-dir a{font-size:12px;color:var(--tx2);text-decoration:none;border-bottom:1px dashed var(--line2)}
+  .seo-dir a:hover{color:var(--pri)}
+</style>
 </head>
 <body>
 <div class="page">
@@ -77,6 +86,31 @@
   </section>
 
   <div id="groups"></div>
+
+  <section class="seo-dir">
+    <h2>常用网站目录</h2>
+    <p>我的网址导航是一个网址大全式的上网首页，把搜索、购物、AI 工具、开发文档、视频娱乐、出行服务等常用网站集中在一页，点一下直接跳转，支持自定义添加网址与分组。</p>
+    <ul>
+      <li><a href="https://www.baidu.com/">百度搜索</a></li>
+      <li><a href="https://www.taobao.com/">淘宝</a></li>
+      <li><a href="https://www.jd.com/">京东</a></li>
+      <li><a href="https://weibo.com/">微博</a></li>
+      <li><a href="https://www.doubao.com/">豆包 AI</a></li>
+      <li><a href="https://chat.deepseek.com/">DeepSeek</a></li>
+      <li><a href="https://kimi.moonshot.cn/">Kimi</a></li>
+      <li><a href="https://tongyi.aliyun.com/">通义千问</a></li>
+      <li><a href="https://github.com/">GitHub</a></li>
+      <li><a href="https://developer.mozilla.org/zh-CN/">MDN 前端文档</a></li>
+      <li><a href="https://stackoverflow.com/">Stack Overflow</a></li>
+      <li><a href="https://www.runoob.com/">菜鸟教程</a></li>
+      <li><a href="https://www.bilibili.com/">哔哩哔哩</a></li>
+      <li><a href="https://www.douyin.com/">抖音</a></li>
+      <li><a href="https://www.youtube.com/">YouTube</a></li>
+      <li><a href="https://www.12306.cn/">铁路 12306</a></li>
+      <li><a href="https://www.weather.com.cn/">中国天气</a></li>
+      <li><a href="https://www.alipay.com/">支付宝</a></li>
+    </ul>
+  </section>
 
   <footer>
     <span>网址保存在这台设备的浏览器里，换电脑请用右上角备份导出</span>
