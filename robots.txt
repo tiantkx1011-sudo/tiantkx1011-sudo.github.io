@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow:
+
+# 站点地图
+Sitemap: https://tiantkx1011-sudo.github.io/sitemap.xml
