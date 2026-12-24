@@ -1,465 +1,532 @@
-/* ================= 数据层 ================= */
-const $ = (s) => document.querySelector(s);
-const KEY = "mynav.v1";
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
-};
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+/* ================= 我的导航中心 · 逻辑 ================= */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const KEY = "navcenter.v1";
 
-const state = {
-  mine: [],          // [{id,name,url,desc}]
-  recCollapsed: false
-};
+const GROUPS = [
+  { key: "sys",     name: "常用系统入口",   icon: "★", grad: "linear-gradient(140deg,#4d7cfe,#7c5cff)" },
+  { key: "devops",  name: "DevOps / 运维",  icon: "⚙", grad: "linear-gradient(140deg,#0ea5e9,#22c55e)" },
+  { key: "monitor", name: "监控 / 日志",    icon: "◈", grad: "linear-gradient(140deg,#f59e0b,#ef4444)" },
+  { key: "data",    name: "数据 / BI",      icon: "▤", grad: "linear-gradient(140deg,#8b5cf6,#ec4899)" },
+  { key: "ext",     name: "外部公开资源",   icon: "↗", grad: "linear-gradient(140deg,#0891b2,#22d3ee)" }
+];
+
+const ENVS = [
+  { key: "dev",  label: "开发",  short: "DEV",  color: "#38bdf8" },
+  { key: "test", label: "测试",  short: "TEST", color: "#f59e0b" },
+  { key: "uat",  label: "验收",  short: "UAT",  color: "#a78bfa" },
+  { key: "prod", label: "生产",  short: "PROD", color: "#22c55e" }
+];
+
+const MODES = [
+  { key: "local", name: "本站" },
+  { key: "baidu", name: "百度", url: "https://www.baidu.com/s?wd=" },
+  { key: "bing",  name: "必应", url: "https://cn.bing.com/search?q=" },
+  { key: "google",name: "Google", url: "https://www.google.com/search?q=" }
+];
 
 const GRADS = [
-  "linear-gradient(140deg,#4a63ff,#8b5cf6)", "linear-gradient(140deg,#00b3a4,#22c55e)",
-  "linear-gradient(140deg,#f97316,#ec4899)", "linear-gradient(140deg,#6366f1,#0ea5e9)",
-  "linear-gradient(140deg,#ff5a1f,#fbbf24)", "linear-gradient(140deg,#0ea5e9,#14b8a6)",
-  "linear-gradient(140deg,#ec4899,#8b5cf6)", "linear-gradient(140deg,#24292f,#57606a)"
+  "linear-gradient(140deg,#4d7cfe,#7c5cff)","linear-gradient(140deg,#0ea5e9,#22c55e)",
+  "linear-gradient(140deg,#f59e0b,#ef4444)","linear-gradient(140deg,#8b5cf6,#ec4899)",
+  "linear-gradient(140deg,#14b8a6,#0ea5e9)","linear-gradient(140deg,#6366f1,#0ea5e9)"
 ];
-function gradOf(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
-  return GRADS[h % GRADS.length];
-}
-function maskOf(name) { return (name || "?").trim().slice(0, 1).toUpperCase(); }
 
-function normUrl(raw) {
+const DEMO = [
+  { name: "CRM 客户中心", desc: "客户资料与跟进记录", group: "sys",  envs: { prod: "https://crm.example.com", test: "https://crm-test.example.com" } },
+  { name: "ERP 运营平台", desc: "订单、库存与财务",   group: "sys",  envs: { dev: "https://erp-dev.example.com", test: "https://erp-test.example.com", uat: "https://erp-uat.example.com", prod: "https://erp.example.com" } },
+  { name: "OA 协同办公",  desc: "审批、考勤与公告",   group: "sys",  envs: { prod: "https://oa.example.com" } },
+  { name: "BI 数据看板",  desc: "经营指标与报表",     group: "data", envs: { prod: "https://bi.example.com", test: "https://bi-test.example.com" } },
+  { name: "GitLab",       desc: "代码仓库与 MR",      group: "devops", envs: { prod: "https://gitlab.example.com" } },
+  { name: "Jenkins",      desc: "持续集成与发布",     group: "devops", envs: { prod: "https://jenkins.example.com" } },
+  { name: "Argo CD",      desc: "K8s 应用发布",       group: "devops", envs: { prod: "https://argo.example.com" } },
+  { name: "Grafana",      desc: "指标看板与告警",     group: "monitor", envs: { prod: "https://grafana.example.com" } },
+  { name: "Prometheus",   desc: "指标采集与查询",     group: "monitor", envs: { prod: "https://prom.example.com" } },
+  { name: "Kibana",       desc: "日志检索",           group: "monitor", envs: { prod: "https://kibana.example.com" } },
+  { name: "GitHub",       desc: "开源项目与代码托管", group: "ext", envs: { prod: "https://github.com" } },
+  { name: "Google",       desc: "全球搜索",           group: "ext", envs: { prod: "https://www.google.com" } },
+  { name: "DeepSeek",     desc: "推理与代码助手",     group: "ext", envs: { prod: "https://chat.deepseek.com" } },
+  { name: "豆包",         desc: "对话、写作与文档",   group: "ext", envs: { prod: "https://www.doubao.com" } },
+  { name: "MDN 文档",     desc: "Web 前端权威文档",   group: "ext", envs: { prod: "https://developer.mozilla.org/zh-CN/" } }
+];
+
+/* ---------- 状态 ---------- */
+const state = {
+  systems: [],
+  mode: "local",
+  cat: "all",
+  query: "",
+  selSys: null,
+  selEnv: null,
+  theme: "dark",
+  tipClosed: false
+};
+
+/* ---------- 工具 ---------- */
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const normUrl = (raw) => {
   let u = String(raw || "").trim();
   if (!u) return "";
   if (!/^https?:\/\//i.test(u)) u = "https://" + u.replace(/^\/+/, "");
   return u;
-}
-function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } }
+};
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+const isDemo = (u) => /(^|\.)example\.com$/i.test(hostOf(u));
+const gradOf = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return GRADS[h % GRADS.length]; };
+const groupOf = (k) => GROUPS.find((g) => g.key === k) || GROUPS[0];
+const envOf = (k) => ENVS.find((e) => e.key === k);
+const envKeys = (sys) => ENVS.filter((e) => sys.envs && sys.envs[e.key]).map((e) => e.key);
+const defaultEnv = (sys) => { const ks = envKeys(sys); return ["prod", "uat", "test", "dev"].find((k) => ks.includes(k)) || ks[0] || null; };
 
-/* 内置推荐站点 */
-const DATA = [
-  { key: "search", name: "搜索常用", color: "linear-gradient(140deg,#4a63ff,#8b5cf6)", items: [
-    { name: "百度", url: "https://www.baidu.com", desc: "中文搜索，资讯与百科一站直达" },
-    { name: "必应", url: "https://cn.bing.com", desc: "干净的国际搜索，图片质量高" },
-    { name: "Google", url: "https://www.google.com", desc: "全球信息检索与学术查证" },
-    { name: "知乎", url: "https://www.zhihu.com", desc: "问题讨论与经验长文" },
-    { name: "微博热搜", url: "https://s.weibo.com/top/summary", desc: "实时热点榜单一屏看完" },
-    { name: "小红书", url: "https://www.xiaohongshu.com", desc: "生活方式与真实测评" }
-  ]},
-  { key: "ai", name: "AI 工具", color: "linear-gradient(140deg,#00b3a4,#4a63ff)", items: [
-    { name: "豆包", url: "https://www.doubao.com", desc: "对话、写作、图片与文件处理" },
-    { name: "DeepSeek", url: "https://chat.deepseek.com", desc: "推理与代码能力强的国产模型" },
-    { name: "Kimi", url: "https://kimi.moonshot.cn", desc: "超长文档阅读与资料整理" },
-    { name: "通义千问", url: "https://tongyi.aliyun.com", desc: "阿里系全能助手，办公场景多" },
-    { name: "即梦 AI", url: "https://jimeng.jianying.com", desc: "AI 绘图与视频生成" },
-    { name: "秘塔 AI 搜索", url: "https://metaso.cn", desc: "带来源引用的研究型搜索" }
-  ]},
-  { key: "dev", name: "开发技术", color: "linear-gradient(140deg,#24292f,#57606a)", items: [
-    { name: "GitHub", url: "https://github.com", desc: "全球代码托管与开源项目" },
-    { name: "MDN 文档", url: "https://developer.mozilla.org/zh-CN/", desc: "Web 前端权威文档" },
-    { name: "Stack Overflow", url: "https://stackoverflow.com", desc: "技术难题问答与报错排查" },
-    { name: "npm", url: "https://www.npmjs.com", desc: "JS 包检索与版本查询" },
-    { name: "菜鸟教程", url: "https://www.runoob.com", desc: "入门语法快速查阅" },
-    { name: "Gitee", url: "https://gitee.com", desc: "国内代码托管，访问更快" }
-  ]},
-  { key: "design", name: "设计素材", color: "linear-gradient(140deg,#f97316,#ec4899)", items: [
-    { name: "站酷", url: "https://www.zcool.com.cn", desc: "国内设计师作品与灵感社区" },
-    { name: "花瓣", url: "https://huaban.com", desc: "图片采集与灵感画板" },
-    { name: "iconfont", url: "https://www.iconfont.cn", desc: "矢量图标库，可直接下载配色" },
-    { name: "Dribbble", url: "https://dribbble.com", desc: "全球 UI 与视觉设计趋势" },
-    { name: "Unsplash", url: "https://unsplash.com", desc: "免费高清可商用图片" },
-    { name: "Figma", url: "https://www.figma.com", desc: "在线协作设计稿与原型" }
-  ]},
-  { key: "media", name: "影音娱乐", color: "linear-gradient(140deg,#fb7299,#ff7a45)", items: [
-    { name: "哔哩哔哩", url: "https://www.bilibili.com", desc: "学习区与兴趣区都在这" },
-    { name: "腾讯视频", url: "https://v.qq.com", desc: "剧集、综艺与体育赛事" },
-    { name: "爱奇艺", url: "https://www.iqiyi.com", desc: "独播剧与电影片库" },
-    { name: "网易云音乐", url: "https://music.163.com", desc: "歌单、评论与私人推荐" },
-    { name: "QQ 音乐", url: "https://y.qq.com", desc: "曲库覆盖最全的听歌平台" },
-    { name: "豆瓣电影", url: "https://movie.douban.com", desc: "评分与口碑，选片不踩坑" }
-  ]},
-  { key: "work", name: "效率办公", color: "linear-gradient(140deg,#00a3ff,#22c55e)", items: [
-    { name: "飞书", url: "https://www.feishu.cn", desc: "文档、表格、会议与审批一体" },
-    { name: "腾讯文档", url: "https://docs.qq.com", desc: "在线表格与协作收集" },
-    { name: "语雀", url: "https://www.yuque.com", desc: "知识库与团队文档沉淀" },
-    { name: "Notion", url: "https://www.notion.so", desc: "笔记、数据库与项目管理" },
-    { name: "WPS", url: "https://www.wps.cn", desc: "云端 Office 与海量模板" },
-    { name: "石墨文档", url: "https://shimo.im", desc: "轻量实时协作文档" }
-  ]},
-  { key: "learn", name: "学习阅读", color: "linear-gradient(140deg,#6366f1,#0ea5e9)", items: [
-    { name: "微信读书", url: "https://weread.qq.com", desc: "书库庞大，划线笔记好整理" },
-    { name: "中国大学 MOOC", url: "https://www.icourse163.org", desc: "高校课程系统学习" },
-    { name: "得到", url: "https://www.dedao.cn", desc: "通识课程与电子书" },
-    { name: "维基百科", url: "https://zh.wikipedia.org", desc: "词条溯源与基础事实核对" },
-    { name: "arXiv", url: "https://arxiv.org", desc: "最新预印本论文原文" },
-    { name: "Coursera", url: "https://www.coursera.org", desc: "海外名校公开课与证书" }
-  ]},
-  { key: "life", name: "购物生活", color: "linear-gradient(140deg,#ff5a1f,#fbbf24)", items: [
-    { name: "淘宝", url: "https://www.taobao.com", desc: "全品类购物与比价" },
-    { name: "京东", url: "https://www.jd.com", desc: "自营配送快，数码家电首选" },
-    { name: "美团", url: "https://www.meituan.com", desc: "外卖、到店与本地服务" },
-    { name: "携程", url: "https://www.ctrip.com", desc: "机票酒店与行程预订" },
-    { name: "12306", url: "https://www.12306.cn", desc: "火车票官方购票入口" },
-    { name: "高德地图", url: "https://ditu.amap.com", desc: "路线规划与实时路况" }
-  ]}
-];
-const ENGINE_LIST = [
-  { name: "百度", url: "https://www.baidu.com/s?wd=" },
-  { name: "必应", url: "https://cn.bing.com/search?q=" },
-  { name: "Google", url: "https://www.google.com/search?q=" },
-  { name: "知乎", url: "https://www.zhihu.com/search?type=content&q=" },
-  { name: "B 站", url: "https://search.bilibili.com/all?keyword=" }
-];
-let engineIndex = 0;
+function storeGet(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+function storeSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 
-const REC = [];
-DATA.forEach((c) => c.items.forEach((it) => REC.push(Object.assign({ cat: c.name, catKey: c.key }, it))));
-const recByUrl = new Map(REC.map((i) => [i.url, i]));
-
-/* ================= 持久化 ================= */
-function loadAll() {
-  const raw = store.get(KEY, null);
-  if (raw && typeof raw === "object") {
-    state.mine = Array.isArray(raw.mine) ? raw.mine.filter((x) => x && x.url) : [];
-    state.recCollapsed = !!raw.recCollapsed;
-  }
-}
-function saveAll() {
-  const ok = store.set(KEY, { mine: state.mine, recCollapsed: state.recCollapsed });
-  if (!ok) toast("保存失败：浏览器存储不可用或已满");
-  return ok;
-}
-
-/* ================= toast ================= */
 let toastTimer = null;
 function toast(msg) {
   const t = $("#toast");
+  if (!t) return;
   t.textContent = msg;
   t.classList.add("on");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("on"), 2200);
+  toastTimer = setTimeout(() => t.classList.remove("on"), 2000);
 }
 
-/* ================= 主题 ================= */
-function applyTheme(t) {
-  document.documentElement.setAttribute("data-theme", t);
-  $("#themeBtn").innerHTML = t === "dark"
-    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>'
-    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg>';
-  store.set("mynav.theme", t);
+/* ---------- 存取 ---------- */
+function save() {
+  const ok = storeSet(KEY, {
+    systems: state.systems, mode: state.mode, theme: state.theme, tipClosed: state.tipClosed
+  });
+  if (!ok) toast("保存失败：浏览器存储不可用");
 }
-const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-applyTheme(store.get("mynav.theme", prefersDark ? "dark" : "light"));
-$("#themeBtn").addEventListener("click", () => {
-  applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
-});
+function load() {
+  const raw = storeGet(KEY, null);
+  if (raw && Array.isArray(raw.systems)) {
+    state.systems = raw.systems.filter((s) => s && s.name).map((s) => ({
+      id: s.id || uid(),
+      name: String(s.name).slice(0, 20),
+      desc: String(s.desc || "").slice(0, 30),
+      group: groupOf(s.group).key,
+      envs: s.envs || {}
+    }));
+    state.mode = MODES.some((m) => m.key === raw.mode) ? raw.mode : "local";
+    state.theme = raw.theme === "light" ? "light" : "dark";
+    state.tipClosed = !!raw.tipClosed;
+  } else {
+    state.systems = DEMO.map((d) => ({ id: uid(), name: d.name, desc: d.desc, group: d.group, envs: Object.assign({}, d.envs) }));
+    state.theme = "dark";
+  }
+}
 
-/* ================= 搜索 ================= */
-$("#engines").innerHTML = ENGINE_LIST.map((e, i) =>
-  `<button type="button" class="engine${i === 0 ? " on" : ""}" data-i="${i}">${esc(e.name)}</button>`).join("");
-$("#engines").addEventListener("click", (e) => {
-  const b = e.target.closest(".engine");
+/* ---------- 主题 ---------- */
+function applyTheme() {
+  document.documentElement.setAttribute("data-theme", state.theme);
+  $("#btnTheme").innerHTML = state.theme === "dark"
+    ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.7v2M12 19.3v2M2.7 12h2M19.3 12h2M5.4 5.4l1.4 1.4M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4"/></svg>'
+    : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg>';
+  storeSet("navcenter.theme", state.theme);
+}
+
+/* ---------- 时钟 ---------- */
+const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+function tick() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  $("#clkTime").textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  $("#clkDate").textContent = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${WEEK[d.getDay()]}`;
+}
+
+/* ---------- 打开链接 ---------- */
+function openUrl(url) {
+  const u = normUrl(url);
+  if (!u || !hostOf(u)) { toast("这个环境还没有填地址，先编辑一下"); return; }
+  if (isDemo(u)) { toast("这是演示地址，请点卡片右上角铅笔改成你自己的系统"); return; }
+  window.open(u, "_blank", "noopener");
+}
+
+/* ---------- 搜索模式 ---------- */
+function renderModes() {
+  $("#modes").innerHTML = MODES.map((m) =>
+    `<button type="button" class="mode${m.key === state.mode ? " on" : ""}" data-mode="${m.key}">${esc(m.name)}</button>`
+  ).join("");
+  $("#searchBtn").textContent = state.mode === "local" ? "筛选" : "搜索";
+  $("#q").placeholder = state.mode === "local"
+    ? "搜索本站系统（名称、说明、域名都能搜）"
+    : `用${MODES.find((m) => m.key === state.mode).name}搜索全网…`;
+}
+$("#modes").addEventListener("click", (e) => {
+  const b = e.target.closest(".mode");
   if (!b) return;
-  engineIndex = Number(b.dataset.i);
-  document.querySelectorAll(".engine").forEach((el) => el.classList.toggle("on", el === b));
+  state.mode = b.dataset.mode;
+  save(); renderModes();
   $("#q").focus();
 });
-$("#searchForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const raw = $("#q").value.trim();
-  if (!raw) { $("#q").focus(); return; }
-  const isUrl = /^(https?:\/\/|www\.)/i.test(raw) || (/^[\w-]+(\.[\w-]+)+([\/?#]\S*)?$/.test(raw) && !/\s/.test(raw));
-  const target = isUrl ? normUrl(raw) : ENGINE_LIST[engineIndex].url + encodeURIComponent(raw);
-  window.open(target, "_blank", "noopener");
+
+/* ---------- 分类 tabs ---------- */
+function renderTabs() {
+  const total = state.systems.length;
+  const items = [{ key: "all", name: "全部", n: total }].concat(
+    GROUPS.map((g) => ({ key: g.key, name: g.name, n: state.systems.filter((s) => s.group === g.key).length }))
+  );
+  $("#tabs").innerHTML = items.map((t) =>
+    `<button type="button" class="tab${state.cat === t.key ? " on" : ""}" data-cat="${t.key}">${esc(t.name)}<span style="opacity:.5;margin-left:5px">${t.n}</span></button>`
+  ).join("");
+}
+$("#tabs").addEventListener("click", (e) => {
+  const b = e.target.closest(".tab");
+  if (!b) return;
+  state.cat = b.dataset.cat;
+  renderTabs(); renderGroups();
+  if (state.cat !== "all") {
+    const sec = document.getElementById("g-" + state.cat);
+    if (sec) window.scrollTo({ top: sec.getBoundingClientRect().top + window.scrollY - 20, behavior: "smooth" });
+  }
 });
 
-/* ================= 我的链接渲染 ================= */
-function myCardHTML(it, idx) {
-  return `<div class="card" data-id="${esc(it.id)}">
-    <span class="ico" style="background:${gradOf(it.name + it.url)}">${esc(maskOf(it.name))}</span>
-    <span class="meta"><b title="${esc(it.name)}">${esc(it.name)}</b><em>${esc(it.desc || hostOf(it.url))}</em></span>
-    <div class="ops">
-      <button type="button" data-act="up" title="上移" ${idx === 0 ? "disabled" : ""}>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 6-6 6 6"/></svg>
-      </button>
-      <button type="button" data-act="down" title="下移" ${idx === state.mine.length - 1 ? "disabled" : ""}>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 10 6 6 6-6"/></svg>
-      </button>
+/* ---------- 环境切换面板 ---------- */
+function renderSwitcher() {
+  const list = state.systems.filter((s) => envKeys(s).length);
+  if (!state.selSys || !list.some((s) => s.id === state.selSys)) state.selSys = list.length ? list[0].id : null;
+
+  $("#sysList").innerHTML = list.length
+    ? list.map((s) => `<button type="button" class="sys-chip${s.id === state.selSys ? " on" : ""}" data-sys="${esc(s.id)}">${esc(s.name)}</button>`).join("")
+    : `<span style="font-size:12px;color:var(--text-3)">还没有配置带地址的系统</span>`;
+
+  const cur = list.find((s) => s.id === state.selSys);
+  if (!cur) {
+    $("#envBtns").innerHTML = ENVS.map((e) => `<button class="env-btn" disabled><span class="d"></span>${esc(e.label)}</button>`).join("");
+    $("#swTarget").innerHTML = `<p class="t-hint">先在左侧选一个系统，<br>再选要进入的环境。</p>`;
+    return;
+  }
+  const ks = envKeys(cur);
+  if (!state.selEnv || !ks.includes(state.selEnv)) state.selEnv = defaultEnv(cur);
+
+  $("#envBtns").innerHTML = ENVS.map((e) => {
+    const has = ks.includes(e.key);
+    return `<button type="button" class="env-btn${e.key === state.selEnv && has ? " on" : ""}" data-env="${e.key}" ${has ? "" : "disabled"}>
+      <span class="d"></span>${esc(e.label)}</button>`;
+  }).join("") + `<p class="env-tip">变灰的环境表示「${esc(cur.name)}」没有配置该环境地址。<br>选中后点右侧按钮直达。</p>`;
+
+  const env = envOf(state.selEnv);
+  const url = (cur.envs || {})[state.selEnv] || "";
+  $("#swTarget").innerHTML = `
+    <p class="t-name">${esc(cur.name)}</p>
+    <p class="t-env">${env ? esc(env.label) : ""} · ${esc(url || "未配置地址")}</p>
+    <button type="button" class="go-btn" id="goBtn" ${url ? "" : "disabled"}>打开系统 →</button>`;
+  const gb = $("#goBtn");
+  if (gb) gb.addEventListener("click", () => openUrl(url));
+}
+
+$("#sysList").addEventListener("click", (e) => {
+  const b = e.target.closest(".sys-chip");
+  if (!b) return;
+  state.selSys = b.dataset.sys;
+  state.selEnv = null;
+  renderSwitcher();
+});
+$("#envBtns").addEventListener("click", (e) => {
+  const b = e.target.closest(".env-btn");
+  if (!b || b.disabled) return;
+  state.selEnv = b.dataset.env;
+  renderSwitcher();
+});
+
+/* ---------- 卡片 ---------- */
+function matchQuery(sys) {
+  const q = state.query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [sys.name, sys.desc, sys.group, ...Object.values(sys.envs || {})].join(" ").toLowerCase();
+  return hay.includes(q);
+}
+
+function cardHTML(s) {
+  const ks = envKeys(s);
+  const tags = ks.length
+    ? ks.map((k) => {
+        const e = envOf(k);
+        return `<button type="button" class="env-tag" data-env="${k}" data-sys="${esc(s.id)}" title="${esc(e.label)}环境：${esc(s.envs[k])}"><span class="d"></span>${esc(e.label)}</button>`;
+      }).join("")
+    : `<span class="env-tag empty"><span class="d"></span>未配置地址</span>`;
+  return `<div class="card" data-id="${esc(s.id)}">
+    <div class="card-ops">
       <button type="button" data-act="edit" title="编辑">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5Z"/></svg>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5Z"/></svg>
       </button>
       <button type="button" data-act="del" class="del" title="删除">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
-  </div>`;
-}
-
-function renderMine() {
-  const grid = $("#myGrid"), empty = $("#myEmpty");
-  $("#myCount").textContent = `共 ${state.mine.length} 个 · 仅本机保存`;
-  if (!state.mine.length) {
-    grid.innerHTML = "";
-    grid.hidden = true;
-    empty.hidden = false;
-    return;
-  }
-  empty.hidden = true;
-  grid.hidden = false;
-  grid.innerHTML = state.mine.map((it, i) => myCardHTML(it, i)).join("") +
-    `<button class="add-card" type="button" id="addCardInline"><span class="plus">＋</span>添加链接</button>`;
-  syncStars();
-}
-
-/* 我的链接卡片交互 */
-$("#myGrid").addEventListener("click", (e) => {
-  const card = e.target.closest(".card");
-  const addInline = e.target.closest("#addCardInline");
-  if (addInline) { openModal(); return; }
-  if (!card) return;
-  const id = card.dataset.id;
-  const idx = state.mine.findIndex((x) => x.id === id);
-  const btn = e.target.closest("button[data-act]");
-
-  if (!btn) {
-    // 点卡片主体 → 打开链接
-    if (idx < 0) return;
-    window.open(state.mine[idx].url, "_blank", "noopener");
-    return;
-  }
-  e.preventDefault();
-  e.stopPropagation();
-  const act = btn.dataset.act;
-  if (act === "edit") { openModal(state.mine[idx]); return; }
-  if (act === "del") {
-    const item = state.mine[idx];
-    if (!confirm(`删除「${item.name}」？`)) return;
-    state.mine.splice(idx, 1);
-    saveAll(); renderMine(); toast("已删除");
-    return;
-  }
-  if (act === "up" && idx > 0) { [state.mine[idx - 1], state.mine[idx]] = [state.mine[idx], state.mine[idx - 1]]; saveAll(); renderMine(); }
-  if (act === "down" && idx < state.mine.length - 1) { [state.mine[idx + 1], state.mine[idx]] = [state.mine[idx], state.mine[idx + 1]]; saveAll(); renderMine(); }
-});
-
-/* ================= 推荐站点渲染 ================= */
-function recCardHTML(item) {
-  const grad = (DATA.find((c) => c.key === item.catKey) || {}).color || GRADS[0];
-  return `<a class="card" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
-    <span class="ico" style="background:${grad}">${esc(maskOf(item.name))}</span>
-    <span class="meta"><b title="${esc(item.name)}">${esc(item.name)}</b><em>${esc(item.desc)}</em></span>
-    <button class="star" type="button" title="加入我的链接" aria-label="加入我的链接 ${esc(item.name)}" data-url="${esc(item.url)}">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
-  </a>`;
-}
-
-$("#boards").innerHTML = DATA.map((c) => {
-  const items = c.items.map((it) => Object.assign({ catKey: c.key, cat: c.name }, it));
-  return `<div class="board" id="board-${c.key}" data-key="${c.key}">
-    <div class="board-head">
-      <span class="ico" style="background:${c.color}">${esc(maskOf(c.name))}</span>
-      <h3>${esc(c.name)}</h3><span class="count">${items.length} 个</span><span class="rule"></span>
+    <div class="card-top">
+      <span class="card-ico" style="background:${gradOf(s.name)}">${esc(s.name.trim().slice(0, 1))}</span>
+      <span class="card-meta"><b title="${esc(s.name)}">${esc(s.name)}</b><span>${esc(s.desc || hostOf((s.envs || {}).prod || "") || "未填写说明")}</span></span>
     </div>
-    <div class="grid">${items.map(recCardHTML).join("")}</div>
+    <div class="card-envs">${tags}</div>
   </div>`;
-}).join("");
+}
 
-$("#filters").innerHTML = `<button class="chip on" data-key="all"><span class="dot"></span>全部</button>` +
-  DATA.map((c) => `<button class="chip" data-key="${c.key}"><span class="dot" style="background:${(c.color.match(/#[0-9a-fA-F]{6}/) || ["#4a63ff"])[0]}"></span>${esc(c.name)}</button>`).join("");
+function renderGroups() {
+  const wrap = $("#groups");
+  const visible = GROUPS.filter((g) => state.cat === "all" || state.cat === g.key);
+  let html = "";
+  visible.forEach((g) => {
+    const all = state.systems.filter((s) => s.group === g.key);
+    const list = all.filter(matchQuery);
+    if (state.query && !list.length) return;
 
-$("#filters").addEventListener("click", (e) => {
-  const b = e.target.closest(".chip");
-  if (!b) return;
-  const key = b.dataset.key;
-  document.querySelectorAll(".chip").forEach((el) => el.classList.toggle("on", el === b));
-  document.querySelectorAll(".board").forEach((sec) => { sec.hidden = key !== "all" && sec.dataset.key !== key; });
-});
-
-/* 「加入我的链接」按钮（推荐区） */
-document.addEventListener("click", (e) => {
-  const btn = e.target.closest(".star");
-  if (!btn) return;
-  e.preventDefault();
-  e.stopPropagation();
-  const u = btn.dataset.url;
-  const rec = recByUrl.get(u);
-  const exist = state.mine.find((x) => x.url === u);
-  if (exist) {
-    state.mine = state.mine.filter((x) => x.url !== u);
-    toast(`已从「我的链接」移除「${exist.name}」`);
-  } else if (rec) {
-    state.mine.push({ id: uid(), name: rec.name, url: rec.url, desc: rec.desc });
-    toast(`已加入「我的链接」：${rec.name}`);
-  }
-  saveAll(); renderMine(); syncStars();
-});
-function syncStars() {
-  const mineUrls = new Set(state.mine.map((x) => x.url));
-  document.querySelectorAll(".star").forEach((s) => {
-    const on = mineUrls.has(s.dataset.url);
-    s.classList.toggle("on", on);
-    s.title = on ? "已在「我的链接」中，点击移除" : "加入我的链接";
-    s.innerHTML = on
-      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>'
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    html += `<section class="group" id="g-${g.key}">
+      <div class="group-head">
+        <span class="ico" style="background:${g.grad}">${g.icon}</span>
+        <h2>${esc(g.name)}</h2>
+        <span class="num">${list.length} 个</span>
+        <span class="line"></span>
+        <button type="button" class="addg" data-add="${g.key}">＋ 添加系统</button>
+      </div>`;
+    if (!list.length) {
+      html += `<div class="empty"><b>这个分组还是空的</b>点「＋ 添加系统」把常用的网址放进来，多环境系统可以一次配齐开发、测试、验收、生产四个地址。</div>`;
+    } else {
+      html += `<div class="cards">${list.map(cardHTML).join("")}
+        <button type="button" class="add-card" data-add="${g.key}"><i>＋</i>添加系统</button>
+      </div>`;
+    }
+    html += `</section>`;
   });
+
+  if (!html) {
+    html = `<div class="empty" style="margin-bottom:30px"><b>没有匹配的系统</b>换个关键词试试，或者把「${esc(state.mode === "local" ? "本站" : "")}」搜索切到外链搜索。</div>`;
+  }
+  wrap.innerHTML = html;
+  $("#statLine").textContent = `共 ${state.systems.length} 个系统 · ${state.systems.filter((s) => envKeys(s).length > 1).length} 个支持多环境`;
 }
 
-/* 收起 / 展开推荐区 */
-function applyCollapsed() {
-  $("#recSec").classList.toggle("collapsed", state.recCollapsed);
-  $("#toggleRec").textContent = state.recCollapsed ? "展开" : "收起";
-}
-$("#toggleRec").addEventListener("click", () => {
-  state.recCollapsed = !state.recCollapsed;
-  saveAll(); applyCollapsed();
+/* 卡片交互（事件委托） */
+$("#groups").addEventListener("click", (e) => {
+  const add = e.target.closest("[data-add]");
+  if (add) { const g = add.dataset.add; if (g) openEdit(null, g); return; }
+
+  const tag = e.target.closest(".env-tag");
+  if (tag) {
+    e.preventDefault(); e.stopPropagation();
+    const s = state.systems.find((x) => x.id === tag.dataset.sys);
+    if (!s) return;
+    const k = tag.dataset.env;
+    const url = (s.envs || {})[k];
+    if (!url) { openEdit(s); return; }
+    openUrl(url);
+    return;
+  }
+
+  const card = e.target.closest(".card");
+  if (!card) return;
+  const s = state.systems.find((x) => x.id === card.dataset.id);
+  if (!s) return;
+
+  const act = e.target.closest("[data-act]");
+  if (act) {
+    e.preventDefault(); e.stopPropagation();
+    if (act.dataset.act === "edit") { openEdit(s); return; }
+    if (act.dataset.act === "del") {
+      if (!confirm(`删除「${s.name}」？`)) return;
+      state.systems = state.systems.filter((x) => x.id !== s.id);
+      if (state.selSys === s.id) { state.selSys = null; state.selEnv = null; }
+      save(); renderAll(); toast("已删除");
+    }
+    return;
+  }
+
+  const k = defaultEnv(s);
+  if (!k) { toast("这个系统还没有地址，先编辑一下"); openEdit(s); return; }
+  openUrl((s.envs || {})[k]);
 });
 
-/* ================= 弹窗 / 表单 ================= */
+/* ---------- 编辑弹窗 ---------- */
 let editingId = null;
-function openModal(item) {
-  editingId = item ? item.id : null;
-  $("#modalTitle").textContent = item ? "编辑链接" : "添加链接";
-  $("#fName").value = item ? item.name : "";
-  $("#fUrl").value = item ? item.url : "";
-  $("#fDesc").value = item ? (item.desc || "") : "";
-  $("#modal").hidden = false;
-  setTimeout(() => $("#fName").focus(), 60);
+function openEdit(sys, presetGroup) {
+  editingId = sys ? sys.id : null;
+  $("#mEditTitle").textContent = sys ? "编辑系统" : "添加系统";
+  $("#eName").value = sys ? sys.name : "";
+  $("#eDesc").value = sys ? (sys.desc || "") : "";
+  $("#eGroup").value = sys ? sys.group : (presetGroup || GROUPS[0].key);
+  ["dev", "test", "uat", "prod"].forEach((k) => {
+    $("#e" + k.charAt(0).toUpperCase() + k.slice(1)).value = sys ? ((sys.envs || {})[k] || "") : "";
+  });
+  $("#mEdit").hidden = false;
+  setTimeout(() => $("#eName").focus(), 60);
 }
-function closeModal() { $("#modal").hidden = true; editingId = null; }
+$("#eGroup").innerHTML = GROUPS.map((g) => `<option value="${g.key}">${esc(g.name)}</option>`).join("");
 
-$("#linkForm").addEventListener("submit", (e) => {
+$("#fEdit").addEventListener("submit", (e) => {
   e.preventDefault();
-  const name = $("#fName").value.trim();
-  const url = normUrl($("#fUrl").value);
-  const desc = $("#fDesc").value.trim();
-  if (!name) { $("#fName").focus(); return; }
-  if (!hostOf(url)) { toast("网址格式看起来不对，请检查"); $("#fUrl").focus(); return; }
+  const name = $("#eName").value.trim();
+  if (!name) { $("#eName").focus(); return; }
+  const envs = {};
+  let bad = false;
+  ["dev", "test", "uat", "prod"].forEach((k) => {
+    const raw = $("#e" + k.charAt(0).toUpperCase() + k.slice(1)).value.trim();
+    if (!raw) return;
+    const u = normUrl(raw);
+    if (!hostOf(u)) { bad = true; return; }
+    envs[k] = u;
+  });
+  if (bad) { toast("有地址格式不对，检查一下"); return; }
 
+  const data = { name: name.slice(0, 20), desc: $("#eDesc").value.trim().slice(0, 30), group: $("#eGroup").value, envs: envs };
   if (editingId) {
-    const it = state.mine.find((x) => x.id === editingId);
-    if (it) { it.name = name; it.url = url; it.desc = desc; }
-    toast("已保存修改");
+    const s = state.systems.find((x) => x.id === editingId);
+    if (s) Object.assign(s, data);
+    toast("已保存");
   } else {
-    state.mine.push({ id: uid(), name: name, url: url, desc: desc });
+    state.systems.push(Object.assign({ id: uid() }, data));
     toast("已添加");
   }
-  saveAll(); renderMine(); closeModal();
+  save(); $("#mEdit").hidden = true; editingId = null;
+  renderAll();
 });
 
-/* 通用关闭 */
-document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-close]")) {
-    const m = e.target.closest(".modal");
-    if (m) { m.hidden = true; if (m.id === "modal") editingId = null; }
-  }
-  if (e.target.classList && e.target.classList.contains("modal")) {
-    e.target.hidden = true;
-    if (e.target.id === "modal") editingId = null;
-  }
-});
-document.addEventListener("keydown", (e) => {
-  const openModalEl = document.querySelector(".modal:not([hidden])");
-  if (e.key === "Escape") {
-    if (openModalEl) { openModalEl.hidden = true; editingId = null; return; }
-    if (document.activeElement === $("#q")) $("#q").blur();
-  }
-  const typing = /^(input|textarea)$/i.test((e.target.tagName || "")) || e.target.isContentEditable;
-  if (e.key === "/" && !typing && !openModalEl) { e.preventDefault(); $("#q").focus(); $("#q").select(); }
-});
-
-/* 添加入口 */
-["#addBtn", "#addBtn2", "#addBtn3"].forEach((sel) => {
-  const el = $(sel);
-  if (el) el.addEventListener("click", () => openModal());
-});
-
-/* ================= 备份 / 批量 ================= */
-function openData() { $("#dataModal").hidden = false; setTimeout(() => $("#bulkText").focus(), 60); }
-$("#dataBtn").addEventListener("click", openData);
-$("#bulkBtn2").addEventListener("click", openData);
-
+/* ---------- 数据与备份 ---------- */
+$("#btnData").addEventListener("click", () => { $("#mData").hidden = false; });
 $("#bulkGo").addEventListener("click", () => {
-  const lines = $("#bulkText").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-  if (!lines.length) { toast("先粘贴几行链接吧"); return; }
-  let added = 0, skipped = 0;
-  lines.forEach((line) => {
-    // 支持 "名称 网址" / "名称,网址" / "名称 | 网址" / 仅网址
-    let name = "", urlRaw = "";
-    const bySep = line.split(/\s*[|,，\t]\s*|\s+(?=https?:\/\/|www\.)/i);
-    if (bySep.length >= 2) {
-      name = bySep[0].trim();
-      urlRaw = bySep.slice(1).join(" ").trim();
-    } else {
-      const m = line.match(/^(.*?)\s*(https?:\/\/\S+|www\.\S+|[\w-]+(\.[\w-]+)+(\/\S*)?)$/i);
-      if (m) { name = (m[1] || "").trim(); urlRaw = m[2]; }
-    }
-    const url = normUrl(urlRaw);
-    if (!hostOf(url)) { skipped++; return; }
-    if (state.mine.some((x) => x.url === url)) { skipped++; return; }
-    state.mine.push({ id: uid(), name: name || hostOf(url), url: url, desc: "" });
-    added++;
+  const raw = $("#bulkText").value.trim();
+  if (!raw) { toast("先粘贴几行内容"); return; }
+  let n = 0, bad = 0;
+  raw.split(/\r?\n/).forEach((line) => {
+    if (!line.trim()) return;
+    const p = line.split(/\s*[|,，\t]\s*/).map((x) => x.trim()).filter(Boolean);
+    if (!p.length) { bad++; return; }
+    let group = "sys", name = "", envs = [];
+    const gk = GROUPS.find((g) => g.key === p[0] || g.name === p[0]);
+    if (gk) { group = gk.key; p.shift(); }
+    if (!p.length) { bad++; return; }
+    name = p[0];
+    envs = p.slice(1).map(normUrl).filter((u) => hostOf(u));
+    const map = {};
+    if (envs.length === 1) map.prod = envs[0];
+    else { ["prod", "test", "uat", "dev"].forEach((k, i) => { if (envs[i]) map[k] = envs[i]; }); }
+    state.systems.push({ id: uid(), name: name.slice(0, 20), desc: "", group: group, envs: map });
+    n++;
   });
-  saveAll(); renderMine();
-  $("#bulkText").value = "";
-  toast(`已添加 ${added} 条${skipped ? `，跳过 ${skipped} 条（重复或格式不对）` : ""}`);
+  save(); renderAll(); $("#bulkText").value = "";
+  toast(`导入 ${n} 条${bad ? `，跳过 ${bad} 行` : ""}`);
 });
 
-$("#exportBtn").addEventListener("click", () => {
-  const payload = { type: "mynav", version: 1, exportedAt: new Date().toISOString(), mine: state.mine };
+$("#expBtn").addEventListener("click", () => {
+  const payload = { type: "navcenter", version: 1, exportedAt: new Date().toISOString(), systems: state.systems };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   const d = new Date();
-  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const st = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
   a.href = URL.createObjectURL(blob);
-  a.download = `我的导航备份-${stamp}.json`;
+  a.download = `导航中心备份-${st}.json`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  toast(`已导出 ${state.mine.length} 条链接`);
+  toast(`已导出 ${state.systems.length} 个系统`);
 });
 
-$("#importBtn").addEventListener("click", () => $("#importFile").click());
-$("#importFile").addEventListener("change", (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
+$("#impBtn").addEventListener("click", () => $("#impFile").click());
+$("#impFile").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
     try {
-      const data = JSON.parse(String(reader.result));
-      const list = Array.isArray(data) ? data : (data.mine || []);
-      let added = 0;
+      const d = JSON.parse(String(r.result));
+      const list = Array.isArray(d) ? d : (d.systems || []);
+      let n = 0;
       list.forEach((x) => {
-        const url = normUrl(x && x.url);
-        if (!hostOf(url)) return;
-        if (state.mine.some((m) => m.url === url)) return;
-        state.mine.push({ id: uid(), name: (x.name || hostOf(url)).toString().slice(0, 26), url: url, desc: (x.desc || "").toString().slice(0, 42) });
-        added++;
-      });
-      if (Array.isArray(data.pinned)) {
-        data.pinned.forEach((u) => {
-          const rec = recByUrl.get(u);
-          if (rec && !state.mine.some((m) => m.url === u)) state.mine.push({ id: uid(), name: rec.name, url: rec.url, desc: rec.desc });
+        if (!x || !x.name) return;
+        state.systems.push({
+          id: uid(), name: String(x.name).slice(0, 20), desc: String(x.desc || "").slice(0, 30),
+          group: groupOf(x.group).key, envs: x.envs || {}
         });
-      }
-      saveAll(); renderMine(); syncStars();
-      toast(`导入完成，新增 ${added} 条`);
-    } catch (err) {
-      toast("文件不是有效的备份 JSON");
-    }
+        n++;
+      });
+      save(); renderAll(); toast(`导入完成，新增 ${n} 个`);
+    } catch (err) { toast("文件不是有效的备份 JSON"); }
   };
-  reader.readAsText(file);
+  r.readAsText(f);
   e.target.value = "";
 });
 
-$("#clearBtn").addEventListener("click", () => {
-  if (!state.mine.length) { toast("还没有自己的链接"); return; }
-  if (!confirm(`确认清空「我的链接」里的 ${state.mine.length} 条？建议先导出备份。`)) return;
-  state.mine = [];
-  saveAll(); renderMine();
-  toast("已清空");
+$("#resetBtn").addEventListener("click", () => {
+  if (!confirm("用演示数据覆盖当前配置？现有内容会被替换。")) return;
+  state.systems = DEMO.map((d) => ({ id: uid(), name: d.name, desc: d.desc, group: d.group, envs: Object.assign({}, d.envs) }));
+  state.selSys = null; state.selEnv = null;
+  save(); renderAll(); toast("已恢复演示数据");
 });
 
-/* ================= 启动 ================= */
-loadAll();
-renderMine();
-syncStars();
-applyCollapsed();
+$("#clrBtn").addEventListener("click", () => {
+  if (!state.systems.length) { toast("已经是空的了"); return; }
+  if (!confirm(`确认清空全部 ${state.systems.length} 个系统？建议先导出备份。`)) return;
+  state.systems = []; state.selSys = null; state.selEnv = null;
+  save(); renderAll(); toast("已清空");
+});
+
+/* ---------- 通用弹窗关闭 ---------- */
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-close]");
+  if (c) { const m = c.closest(".modal"); if (m) m.hidden = true; editingId = null; return; }
+  if (e.target.classList && e.target.classList.contains("modal")) {
+    e.target.hidden = true; editingId = null;
+  }
+});
+
+/* ---------- 键盘 ---------- */
+document.addEventListener("keydown", (e) => {
+  const opened = $(".modal:not([hidden])");
+  if (e.key === "Escape") {
+    if (opened) { opened.hidden = true; editingId = null; return; }
+    if (document.activeElement === $("#q")) $("#q").blur();
+  }
+  const typing = /^(input|textarea|select)$/i.test(e.target.tagName || "") || e.target.isContentEditable;
+  if (e.key === "/" && !typing && !opened) { e.preventDefault(); $("#q").focus(); $("#q").select(); }
+});
+
+/* ---------- 搜索提交 ---------- */
+$("#searchForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const raw = $("#q").value.trim();
+  if (state.mode === "local") {
+    if (!raw) { state.query = ""; renderGroups(); return; }
+    state.query = raw; renderGroups();
+    const first = $("#groups .card");
+    if (first && $("#groups").querySelectorAll(".card").length === 1) {
+      const s = state.systems.find((x) => x.id === first.dataset.id);
+      const k = s && defaultEnv(s);
+      if (k) openUrl(s.envs[k]);
+    }
+    return;
+  }
+  if (!raw) { $("#q").focus(); return; }
+  const m = MODES.find((x) => x.key === state.mode);
+  window.open(m.url + encodeURIComponent(raw), "_blank", "noopener");
+});
+
+$("#q").addEventListener("input", () => {
+  if (state.mode !== "local") return;
+  state.query = $("#q").value.trim();
+  renderGroups();
+});
+
+/* ---------- 提示条 ---------- */
+if (state.tipClosed) $("#tip").style.display = "none";
+$("#tipClose").addEventListener("click", () => {
+  $("#tip").style.display = "none";
+  state.tipClosed = true; save();
+});
+
+/* ---------- 启动 ---------- */
+function renderAll() {
+  renderTabs();
+  renderSwitcher();
+  renderGroups();
+}
+
+load();
+applyTheme();
+renderModes();
+renderAll();
+tick();
+setInterval(tick, 1000);
+
+$("#btnTheme").addEventListener("click", () => {
+  state.theme = state.theme === "dark" ? "light" : "dark";
+  applyTheme(); save();
+});
